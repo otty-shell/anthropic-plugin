@@ -3,7 +3,7 @@
 [plugin]
 id = "anthropic"
 name = "Anthropic"
-version = "0.0.1"
+version = "0.0.2"
 description = "Claude Code and Anthropic accounts in OTTY."
 repository = "https://github.com/otty-shell/anthropic-plugin"
 license = "Apache-2.0"
@@ -28,6 +28,24 @@ tested_version = "2.1.328"
 [agents.agent.install]
 command = ["sh", "-c", "curl -fsSL https://claude.ai/install.sh | bash"]
 page = "https://code.claude.com/docs/en/setup"
+
+# The commands the part returns, which OTTY starts in a terminal tab the
+# user sees, and refuses any other: `claude` for a new session, `claude
+# --resume <session>` to continue one, and in the need of a profile
+# nobody is logged in with `claude auth login --claudeai`, or `claude`,
+# which renews an expired login. In a profile outside the default folder
+# each sets `CLAUDE_CONFIG_DIR` to its folder. `*` is any one word.
+[[agents.agent.starts]]
+args = []
+env = ["CLAUDE_CONFIG_DIR"]
+
+[[agents.agent.starts]]
+args = ["--resume", "*"]
+env = ["CLAUDE_CONFIG_DIR"]
+
+[[agents.agent.starts]]
+args = ["auth", "login", "--claudeai"]
+env = ["CLAUDE_CONFIG_DIR"]
 
 # Apply only while a function of this part runs. `CLAUDE_CONFIG_DIR` moves
 # the default config folder, so it comes first in `env`.
@@ -108,6 +126,22 @@ args = [
   "--settings",
   '\{"remoteControlAtStartup":false,"disableAllHooks":true\}',
 ]
+
+# The commands the part returns, which OTTY starts in a terminal tab the
+# user sees, and refuses any other: Add account → "Log in with Claude
+# Code" and the need of a refused own login run `claude auth login
+# --claudeai`, the need of an expired login runs `claude`, which renews
+# it, each with `CLAUDE_CONFIG_DIR` set to the folder of the login. The
+# part has no program of its own, so each rule names `claude`.
+[[agents.provider.starts]]
+program = "claude"
+args = ["auth", "login", "--claudeai"]
+env = ["CLAUDE_CONFIG_DIR"]
+
+[[agents.provider.starts]]
+program = "claude"
+args = []
+env = ["CLAUDE_CONFIG_DIR"]
 
 # The Claude Code profiles whose logins the part reads to find its
 # accounts. OTTY gives the part the folders of those profiles, wherever
