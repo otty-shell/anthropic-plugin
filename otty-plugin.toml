@@ -3,7 +3,7 @@
 [plugin]
 id = "anthropic"
 name = "Anthropic"
-version = "0.0.2"
+version = "0.0.3"
 description = "Claude Code and Anthropic accounts in OTTY."
 repository = "https://github.com/otty-shell/anthropic-plugin"
 license = "Apache-2.0"
@@ -104,6 +104,9 @@ plan_usage_page = "https://claude.ai/settings/usage"
 # also tells the part which folder is the default one, where Claude Code
 # runs with no variable set.
 [agents.provider.permissions]
+# The only prefix the part compares a key with, without reading it: an
+# Admin API key starts with `sk-ant-admin`. OTTY refuses any other.
+key_prefixes = ["sk-ant-admin"]
 http = ["api.anthropic.com"]
 env = ["CLAUDE_CONFIG_DIR", "DISABLE_AUTOUPDATER"]
 
