@@ -1,12 +1,11 @@
 //! The config files of a Claude Code profile that tell about its logins
 //! and keys: the login file `.credentials.json`, the global config file
-//! `.claude.json` and `settings.json`. Each one holds keys, so the host
-//! gives it with every key replaced by a handle; the plugin learns only
-//! whether a key is there.
+//! `.claude.json` and `settings.json`. Each one holds keys, which the
+//! plugin reads as text, as Claude Code does, and never logs or shows.
 
 use std::path::Path;
 
-use otty_plugin_sdk::{JsonWithKeys, Key, files};
+use otty_plugin_sdk::files;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
@@ -21,16 +20,26 @@ const CONSOLE_BILLING_TYPES: [&str; 1] = ["prepaid"];
 /// next to it.
 const DEFAULT_FOLDER_NAME: &str = ".claude";
 
-/// Where the host put a key: `{"$key": n}`, the index of its handle.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct KeyMarker(usize);
+/// The most bytes of a config file the plugin reads: `.claude.json` may
+/// hold a long list of projects.
+const CONFIG_FILE_BYTES: u32 = 4 * 1024 * 1024;
 
-/// A key file read through the host: the fields the plugin reads and the
-/// handles of its keys.
+/// The text of a key field, with no blank around it. A blank field is no
+/// key.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct KeyText(String);
+
+impl std::fmt::Debug for KeyText {
+    /// Never the key.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("KeyText(hidden)")
+    }
+}
+
+/// A file that holds keys: the fields the plugin reads.
 #[derive(Debug)]
 pub(crate) struct KeyFile<T> {
     fields: T,
-    document: JsonWithKeys,
 }
 
 impl<T> KeyFile<T> {
@@ -39,39 +48,25 @@ impl<T> KeyFile<T> {
         &self.fields
     }
 
-    /// Whether `marker` stands for a key that is there. The host finds no
-    /// key in a blank field, so a blank key is none.
-    pub(crate) fn holds_key(&self, marker: Option<KeyMarker>) -> bool {
-        let Some(KeyMarker(index)) = marker else {
-            return false;
-        };
-
-        self.document
-            .key(index)
-            .is_some_and(|key| key.fingerprint().is_ok())
+    /// Whether `key` is a key that is there.
+    pub(crate) fn holds_key(&self, key: Option<&KeyText>) -> bool {
+        key.is_some()
     }
 
-    /// The key `marker` stands for, when it is there; the rest of the
-    /// file is dropped.
-    pub(crate) fn into_key(self, marker: Option<KeyMarker>) -> Option<Key> {
-        if !self.holds_key(marker) {
-            return None;
-        }
-        let KeyMarker(index) = marker?;
-
-        let (_, keys) = self.document.into_parts();
-        keys.into_iter().nth(index)
+    /// The text of `key`, a key of this file, when it is there.
+    pub(crate) fn text_of(&self, key: Option<&KeyText>) -> Option<String> {
+        key.map(|KeyText(text)| text.clone())
     }
 }
 
 impl<T: DeserializeOwned> KeyFile<T> {
-    /// The key file at `path`; `None` when it is missing, broken, of
-    /// another shape or not allowed.
+    /// The key file at `path`; `None` when it is missing, broken or of
+    /// another shape.
     pub(crate) fn read(path: &str) -> Option<Self> {
-        let document = files::json_with_keys(path).ok()?;
-        let fields = serde_json::from_str(document.json()).ok()?;
+        let bytes = files::read(path, CONFIG_FILE_BYTES).ok()?;
+        let fields = serde_json::from_slice(&bytes).ok()?;
 
-        Some(Self { fields, document })
+        Some(Self { fields })
     }
 }
 
@@ -89,14 +84,14 @@ impl Credentials {
     }
 }
 
-/// The login of a Claude account. Its token is never read: it is a handle.
+/// The login of a Claude account. Its tokens are never logged or shown.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct OauthLogin {
-    #[serde(default, deserialize_with = "key_marker")]
-    access_token: Option<KeyMarker>,
-    #[serde(default, deserialize_with = "key_marker")]
-    refresh_token: Option<KeyMarker>,
+    #[serde(default, deserialize_with = "key_text")]
+    access_token: Option<KeyText>,
+    #[serde(default, deserialize_with = "key_text")]
+    refresh_token: Option<KeyText>,
     /// When the token expires, in milliseconds since 1970.
     expires_at: Option<Value>,
     subscription_type: Option<String>,
@@ -104,15 +99,15 @@ pub(crate) struct OauthLogin {
 }
 
 impl OauthLogin {
-    /// Where the token is, when the file names one.
-    pub(crate) fn token(&self) -> Option<KeyMarker> {
-        self.access_token
+    /// The token, when the file holds one.
+    pub(crate) fn token(&self) -> Option<&KeyText> {
+        self.access_token.as_ref()
     }
 
-    /// Where the refresh token is, which Claude Code renews the token
-    /// with, when the file names one.
-    pub(crate) fn refresh_token(&self) -> Option<KeyMarker> {
-        self.refresh_token
+    /// The refresh token, which Claude Code renews the token with, when
+    /// the file holds one.
+    pub(crate) fn refresh_token(&self) -> Option<&KeyText> {
+        self.refresh_token.as_ref()
     }
 
     /// When the token expires, in milliseconds since 1970, when the file
@@ -141,8 +136,8 @@ impl OauthLogin {
 pub(crate) struct GlobalConfig {
     oauth_account: Option<OauthAccount>,
     /// The key of a login with an Anthropic Console API key.
-    #[serde(default, deserialize_with = "key_marker")]
-    primary_api_key: Option<KeyMarker>,
+    #[serde(default, deserialize_with = "key_text")]
+    primary_api_key: Option<KeyText>,
 }
 
 impl GlobalConfig {
@@ -151,9 +146,9 @@ impl GlobalConfig {
         self.oauth_account.as_ref()
     }
 
-    /// Where the Console API key is, when the file names one.
-    pub(crate) fn primary_api_key(&self) -> Option<KeyMarker> {
-        self.primary_api_key
+    /// The Console API key, when the file holds one.
+    pub(crate) fn primary_api_key(&self) -> Option<&KeyText> {
+        self.primary_api_key.as_ref()
     }
 }
 
@@ -219,15 +214,15 @@ impl Settings {
         filled(helper).is_some()
     }
 
-    /// Where `ANTHROPIC_API_KEY` of the settings' variables is.
-    pub(crate) fn api_key(&self) -> Option<KeyMarker> {
-        self.env.as_ref()?.api_key
+    /// `ANTHROPIC_API_KEY` of the settings' variables.
+    pub(crate) fn api_key(&self) -> Option<&KeyText> {
+        self.env.as_ref()?.api_key.as_ref()
     }
 
-    /// Where `ANTHROPIC_AUTH_TOKEN` of the settings' variables is; Claude
-    /// Code sends it before `ANTHROPIC_API_KEY`.
-    pub(crate) fn auth_token(&self) -> Option<KeyMarker> {
-        self.env.as_ref()?.auth_token
+    /// `ANTHROPIC_AUTH_TOKEN` of the settings' variables; Claude Code
+    /// sends it before `ANTHROPIC_API_KEY`.
+    pub(crate) fn auth_token(&self) -> Option<&KeyText> {
+        self.env.as_ref()?.auth_token.as_ref()
     }
 
     /// The server Claude Code is sent to, `ANTHROPIC_BASE_URL`, when it is
@@ -245,15 +240,15 @@ struct SettingsEnv {
     #[serde(
         rename = "ANTHROPIC_AUTH_TOKEN",
         default,
-        deserialize_with = "key_marker"
+        deserialize_with = "key_text"
     )]
-    auth_token: Option<KeyMarker>,
+    auth_token: Option<KeyText>,
     #[serde(
         rename = "ANTHROPIC_API_KEY",
         default,
-        deserialize_with = "key_marker"
+        deserialize_with = "key_text"
     )]
-    api_key: Option<KeyMarker>,
+    api_key: Option<KeyText>,
 }
 
 /// The login file of the profile in `folder`.
@@ -303,19 +298,20 @@ fn filled(text: Option<&str>) -> Option<&str> {
     text.filter(|text| !text.trim().is_empty())
 }
 
-/// The marker of a key field: `{"$key": n}` where the host put a key;
-/// anything else, such as `null`, is no key.
-fn key_marker<'de, D>(deserializer: D) -> Result<Option<KeyMarker>, D::Error>
+/// The text of a key field: a string with something in it; anything
+/// else, such as `null` or a blank string, is no key.
+fn key_text<'de, D>(deserializer: D) -> Result<Option<KeyText>, D::Error>
 where
     D: Deserializer<'de>,
 {
     let value = Value::deserialize(deserializer)?;
-    let index = value
-        .get("$key")
-        .and_then(Value::as_u64)
-        .and_then(|index| usize::try_from(index).ok());
+    let text = value
+        .as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(|text| KeyText(text.to_string()));
 
-    Ok(index.map(KeyMarker))
+    Ok(text)
 }
 
 #[cfg(test)]
@@ -356,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn a_key_is_a_handle_and_a_blank_or_null_one_is_none() {
+    fn a_key_is_its_text_and_a_blank_or_null_one_is_none() {
         let host = host();
         let api = path(&host, ".claude-api");
         let blank = path(&host, ".claude-blank");
@@ -373,11 +369,11 @@ mod tests {
             [held(&api), held(&blank), held(&null)]
         });
 
-        assert_eq!(found, [(true, true), (true, false), (true, false)]);
+        assert_eq!(found, [(true, true), (false, false), (false, false)]);
     }
 
     #[test]
-    fn the_token_is_never_in_the_text_the_plugin_reads() {
+    fn the_token_is_never_in_the_debug_output() {
         let host = host();
         let folder = path(&host, ".claude");
 

@@ -10,9 +10,9 @@
 //! is the need that runs Claude Code in the folder the token was read in,
 //! which renews the login or asks to log in again.
 
+use otty_plugin_sdk::Command;
 use otty_plugin_sdk::agents::ReadError;
 use otty_plugin_sdk::http::Request;
-use otty_plugin_sdk::{Command, Key};
 
 use crate::needs;
 use crate::requests::json_answer;
@@ -27,11 +27,11 @@ const OAUTH_BETA: &str = "oauth-2025-04-20";
 /// `key`. A refused token is the need that runs `claude`, Claude Code in
 /// the folder of the token.
 pub(crate) fn claude_usage(
-    key: &Key,
+    key: &str,
     claude: &Command,
 ) -> Result<UsageNumbers, ReadError> {
     let request = Request::get(USAGE_URL)
-        .header_with_key("authorization", "Bearer ", key)
+        .header("authorization", &format!("Bearer {key}"))
         .header("accept", "application/json")
         .header("anthropic-beta", OAUTH_BETA);
 
@@ -71,10 +71,10 @@ mod tests {
     ) -> (TestHost, Result<UsageNumbers, ReadError>) {
         let host = host();
         host.answer("GET", USAGE_URL, status, body.as_bytes());
-        let key = host.key(TOKEN);
+        let key = TOKEN;
 
         let usage =
-            host.as_provider("anthropic", || claude_usage(&key, &claude()));
+            host.as_provider("anthropic", || claude_usage(key, &claude()));
         (host, usage)
     }
 

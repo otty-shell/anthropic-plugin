@@ -15,7 +15,6 @@
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use otty_plugin_sdk::Key;
 use otty_plugin_sdk::agents::{Bill, DayRange, ReadError};
 use otty_plugin_sdk::http::Request;
 use serde::Deserialize;
@@ -104,7 +103,7 @@ impl CostItem {
 /// of `days`. A refused key asks for a new one under the admin slot; any
 /// other status fails and an answer that is not a report is unexpected. A
 /// day, or a cost of a day, that can not be read is skipped.
-pub(crate) fn bill(key: &Key, days: &DayRange) -> Result<Bill, ReadError> {
+pub(crate) fn bill(key: &str, days: &DayRange) -> Result<Bill, ReadError> {
     let mut sums = DaySums::new(days)?;
     let end = sums
         .last()
@@ -115,7 +114,7 @@ pub(crate) fn bill(key: &Key, days: &DayRange) -> Result<Bill, ReadError> {
     for _ in 0..MAX_PAGES {
         let url = page_url(sums.first(), end, page.as_deref());
         let request = Request::get(&url)
-            .header_with_key("x-api-key", "", key)
+            .header("x-api-key", key)
             .header("anthropic-version", ANTHROPIC_VERSION)
             .header("accept", "application/json");
         let answer = json_answer(&request, COST_REPORT_URL, || {
@@ -221,9 +220,9 @@ mod tests {
     }
 
     fn bill_of(host: &TestHost) -> Result<Bill, ReadError> {
-        let key = host.key(MADE_UP_KEY);
+        let key = MADE_UP_KEY;
 
-        host.as_provider("anthropic", || bill(&key, &days()))
+        host.as_provider("anthropic", || bill(key, &days()))
     }
 
     fn report(host: &TestHost, body: &str) -> Result<Bill, ReadError> {

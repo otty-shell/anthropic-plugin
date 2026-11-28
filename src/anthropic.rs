@@ -2,7 +2,7 @@
 //! Claude Code profiles OTTY gives it (`logins.rs`), the limits of a
 //! Claude login, and the bill of an Anthropic organization read with an
 //! admin key. The part reads the login files itself, only in the folders
-//! of the call, and gets every key as a handle, never the key.
+//! of the call, and sends a key only to Anthropic.
 //!
 //! The limits are read any way the part can (issue 29), only in the
 //! folders the account was found in: from Anthropic's server with the
@@ -21,7 +21,7 @@ use otty_plugin_sdk::agents::{
     Account, AccountKind, AccountNumbers, Bill, DayRange, Found, LoginFolder,
     Provider, ReadError,
 };
-use otty_plugin_sdk::{Command, GivenKey, HostError, Key, given_key};
+use otty_plugin_sdk::{Command, GivenKey, given_key};
 
 use crate::claude_code::{claude_in_folder, claude_login_in};
 use crate::logins::{Access, claude_folder, logins};
@@ -103,7 +103,7 @@ impl Provider for Anthropic {
         let Some(own_key) = own_key else {
             return Err(ReadError::NeedsUser(needs::bill_key()));
         };
-        if !is_bill_key(&own_key)? {
+        if !is_bill_key(&own_key) {
             return Err(ReadError::NeedsUser(needs::bill_key()));
         }
 
@@ -133,10 +133,10 @@ fn login_numbers(account: &Account) -> Result<AccountNumbers, ReadError> {
     match (access, &folder) {
         (Access::Claude { token, is_past }, LoginFolder::OwnLogin(_)) => {
             let token = token.filter(|_| !is_past);
-            own_login_numbers(account.kind, path, token.as_ref())
+            own_login_numbers(account.kind, path, token.as_deref())
         },
         (Access::Claude { token, .. }, _) => {
-            claude_numbers(account.kind, path, token.as_ref())
+            claude_numbers(account.kind, path, token.as_deref())
         },
         (Access::Key(_), _) => Ok(no_numbers()),
     }
@@ -205,7 +205,7 @@ fn account_access(account: &Account) -> Option<(LoginFolder, Access)> {
 fn own_login_numbers(
     kind: AccountKind,
     folder: &str,
-    token: Option<&Key>,
+    token: Option<&str>,
 ) -> Result<AccountNumbers, ReadError> {
     claude_numbers(kind, folder, token).map_err(|error| match error {
         ReadError::NeedsUser(_) => {
@@ -224,7 +224,7 @@ fn own_login_numbers(
 fn claude_numbers(
     kind: AccountKind,
     folder: &str,
-    token: Option<&Key>,
+    token: Option<&str>,
 ) -> Result<AccountNumbers, ReadError> {
     let claude = claude_in_folder(folder);
 
@@ -259,14 +259,9 @@ fn claude_numbers(
     }
 }
 
-/// Whether `key` reads bills: an admin key. A key that is not at its
-/// place is not one; the part then asks for an admin key.
-fn is_bill_key(key: &Key) -> Result<bool, ReadError> {
-    match key.has_prefix(ADMIN_PREFIX) {
-        Ok(is_bill_key) => Ok(is_bill_key),
-        Err(HostError::NotFound(_)) => Ok(false),
-        Err(error) => Err(ReadError::Host(error)),
-    }
+/// Whether `key` reads bills: an admin key.
+fn is_bill_key(key: &str) -> bool {
+    key.starts_with(ADMIN_PREFIX)
 }
 
 /// Numbers with nothing in them: what the part answers when it has no way
@@ -286,16 +281,13 @@ fn no_numbers() -> AccountNumbers {
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_sdk::http::{self, Request};
     use otty_plugin_sdk::test_host::TestHost;
-    use otty_plugin_sdk::{
-        GivenKey, JsonField, KeyPlace, NeedAction, files, keys,
-    };
+    use otty_plugin_sdk::{GivenKey, NeedAction};
 
     use super::*;
     use crate::profiles::CONFIG_VARIABLE;
     use crate::testing::{
-        OWN_FOLDER, PROVIDER, as_provider_in, host, login_folder,
+        OWN_FOLDER, PROVIDER, as_provider, host, login_folder,
         own_login_folder, path,
     };
 
@@ -338,9 +330,7 @@ mod tests {
         let folders: Vec<LoginFolder> =
             names.iter().map(|name| login_folder(host, name)).collect();
 
-        as_provider_in(host, &folders, || {
-            Anthropic::accounts(PROVIDER, &folders)
-        })
+        as_provider(host, || Anthropic::accounts(PROVIDER, &folders))
     }
 
     /// The first account the part finds in the folders `names` of `host`.
@@ -357,9 +347,7 @@ mod tests {
         host: &TestHost,
         account: &Account,
     ) -> Result<AccountNumbers, ReadError> {
-        as_provider_in(host, &account.found_in, || {
-            Anthropic::numbers(PROVIDER, account, &[])
-        })
+        as_provider(host, || Anthropic::numbers(PROVIDER, account, &[]))
     }
 
     /// The bill of `account` with the keys of `given`, read in a call
@@ -369,7 +357,7 @@ mod tests {
         account: &Account,
         given: &[GivenKey],
     ) -> Result<Bill, ReadError> {
-        as_provider_in(host, &account.found_in, || {
+        as_provider(host, || {
             Anthropic::read_bill(PROVIDER, account, given, &one_day())
         })
     }
@@ -587,11 +575,10 @@ mod tests {
             login_folder(&host, ".claude-renewed"),
             own_login_folder(&host),
         ];
-        let account = as_provider_in(&host, &folders, || {
-            Anthropic::accounts(PROVIDER, &folders)
-        })
-        .accounts
-        .remove(0);
+        let account =
+            as_provider(&host, || Anthropic::accounts(PROVIDER, &folders))
+                .accounts
+                .remove(0);
 
         let numbers = numbers_of(&host, &account).expect("the numbers");
 
@@ -617,7 +604,7 @@ mod tests {
         host.answer("GET", USAGE_URL, 401, b"{}");
         let folder = path(&host, ".claude-renewed");
         let own = LoginFolder::OwnLogin(("a1".to_string(), folder.clone()));
-        let account = as_provider_in(&host, std::slice::from_ref(&own), || {
+        let account = as_provider(&host, || {
             Anthropic::accounts(PROVIDER, std::slice::from_ref(&own))
         })
         .accounts
@@ -710,7 +697,7 @@ mod tests {
             br#"{"data": [], "has_more": false}"#,
         );
         let account = account_in(&host, &[".claude-prepaid"]);
-        let given = [GivenKey::new("admin", host.given_key(MADE_UP_ADMIN))];
+        let given = [GivenKey::new("admin", MADE_UP_ADMIN)];
 
         let bill = bill_of(&host, &account, &given);
 
@@ -748,7 +735,7 @@ mod tests {
             br#"{"data": [], "has_more": false}"#,
         );
         let account = account_in(&host, &[".claude-admin"]);
-        let given = [GivenKey::new("admin", host.given_key(MADE_UP_ADMIN))];
+        let given = [GivenKey::new("admin", MADE_UP_ADMIN)];
 
         let bill = bill_of(&host, &account, &given);
 
@@ -764,7 +751,7 @@ mod tests {
         let host = host();
         host.answer("GET", REPORT_URL, 401, b"{}");
         let account = account_in(&host, &[".claude-admin"]);
-        let given = [GivenKey::new("admin", host.given_key(MADE_UP_ADMIN))];
+        let given = [GivenKey::new("admin", MADE_UP_ADMIN)];
 
         for given in [&[][..], &given[..]] {
             let bill = bill_of(&host, &account, given);
@@ -777,45 +764,5 @@ mod tests {
             };
             assert_eq!(ask.slot.as_deref(), Some(ADMIN_SLOT));
         }
-    }
-
-    /// Spec 2026-11-19-agent-plugins, Decision 7: a key handle goes only
-    /// into a request to a host the part declares.
-    #[test]
-    fn the_part_may_call_no_other_host() {
-        let host = host();
-        let key = host.key("made-up-access-token");
-
-        let sent = host.as_provider(PROVIDER, || {
-            let request = Request::get("https://api.deepseek.com/user/balance")
-                .header_with_key("authorization", "Bearer ", &key);
-            http::request(&request)
-        });
-
-        assert_eq!(sent, Err(HostError::NotAllowed("api.deepseek.com".into())));
-        assert!(host.requests().is_empty());
-    }
-
-    /// Decision 5: outside a call given the folder, the files and the key
-    /// places of the plugin's `claude-code` part are refused.
-    #[test]
-    fn the_part_may_not_read_a_login_outside_the_folders_of_its_call() {
-        let host = host();
-        let credentials = path(&host, ".claude-work/.credentials.json");
-
-        let (read, opened) = host.as_provider(PROVIDER, || {
-            let read = files::json_with_keys(&credentials).map(|_| ());
-            let opened = keys::open(&KeyPlace::JsonField(JsonField {
-                file: credentials.clone(),
-                pointer: "/claudeAiOauth/accessToken".to_string(),
-            }));
-            (read, opened.map(|_| ()))
-        });
-
-        assert!(matches!(read, Err(HostError::NotAllowed(_))), "{read:?}");
-        assert!(
-            matches!(opened, Err(HostError::NotAllowed(_))),
-            "{opened:?}"
-        );
     }
 }

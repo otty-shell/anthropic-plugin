@@ -56,13 +56,8 @@ pub(crate) fn as_part<R>(host: &TestHost, run: impl FnOnce() -> R) -> R {
     host.as_agent(AGENT, run)
 }
 
-/// Runs `run` as the part `anthropic` of `host` in a call given the login
-/// folders `folders`, as OTTY calls `accounts`, or `numbers` and
-/// `read_bill` with the folders of an account.
-pub(crate) fn as_provider_in<R>(
-    host: &TestHost,
-    folders: &[LoginFolder],
-    run: impl FnOnce() -> R,
-) -> R {
-    host.as_provider_in(PROVIDER, folders, run)
+/// Runs `run` as the part `anthropic` of `host`, as OTTY calls `accounts`,
+/// `numbers` and `read_bill`.
+pub(crate) fn as_provider<R>(host: &TestHost, run: impl FnOnce() -> R) -> R {
+    host.as_provider(PROVIDER, run)
 }

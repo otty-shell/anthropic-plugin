@@ -146,7 +146,7 @@ mod tests {
 
     use super::*;
     use crate::testing::{
-        AGENT, PROVIDER, as_part, as_provider_in, host, login_folder, path,
+        AGENT, PROVIDER, as_part, as_provider, host, login_folder, path,
         profile,
     };
 
@@ -225,46 +225,6 @@ mod tests {
                 &[(CONFIG_VARIABLE, folder)]
             ))
         );
-    }
-
-    /// Issue 01 of spec 2026-11-25-agents-review: OTTY starts only the
-    /// commands the `starts` rules of a part declare, so every command
-    /// each part returns is declared: the sessions and the logins of the
-    /// agent part, and the logins of the provider part.
-    #[test]
-    fn every_command_the_parts_return_is_declared() {
-        let host = host();
-        let work = "/home/dev/.claude-work";
-        let (default_renew, work_renew) = as_part(&host, || {
-            let default = default_folder();
-            (claude_in_folder(&default), claude_in_folder(work))
-        });
-
-        let agent_commands = [
-            Anthropic::launch(&default_profile(), None),
-            Anthropic::launch(&default_profile(), Some(SESSION)),
-            Anthropic::launch(&added_profile(), None),
-            Anthropic::launch(&added_profile(), Some(SESSION)),
-            start_command(&default_profile(), login_args()),
-            start_command(&added_profile(), login_args()),
-            default_renew.clone(),
-            work_renew.clone(),
-        ];
-        let provider_commands = [
-            Anthropic::log_in(PROVIDER, work).expect("a login"),
-            claude_login_in(work),
-            default_renew,
-            work_renew,
-        ];
-
-        for command in &agent_commands {
-            let checked = host.check_agent_start(AGENT, command);
-            assert_eq!(checked, Ok(()), "{command:?}");
-        }
-        for command in &provider_commands {
-            let checked = host.check_provider_start(PROVIDER, command);
-            assert_eq!(checked, Ok(()), "{command:?}");
-        }
     }
 
     /// Spec 2026-11-23-accounts-apart-from-profiles, Decision 2: a profile
@@ -361,7 +321,7 @@ mod tests {
         let folders = [login_folder(&host, ".claude-expired")];
 
         let status = as_part(&host, || Anthropic::detect(&expired));
-        let found = as_provider_in(&host, &folders, || {
+        let found = as_provider(&host, || {
             <Anthropic as Provider>::accounts(PROVIDER, &folders)
         });
 

@@ -8,8 +8,9 @@ names Claude Code's default config folder (`~/.claude`, or the one
 lists its sessions and reads the tokens of every answer with its session
 and project. A profile whose `settings.json` sends Claude Code to another
 server, such as DeepSeek's, has its tokens counted for that server's
-host. The plugin never sees a key or a token: OTTY hands it handles in
-their place.
+host. Like every OTTY plugin it has full access to the computer; it
+reads the keys and tokens of Claude Code's files as Claude Code does,
+sends them only to Anthropic, and never logs or shows them.
 
 Its provider part `anthropic` finds the Anthropic accounts itself, in the
 Claude Code profile folders OTTY gives it, and reads only there while

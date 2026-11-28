@@ -296,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "otty-plugin-anthropic"
-version = "0.2.20"
+version = "0.2.21"
 dependencies = [
  "jiff",
  "mockall",

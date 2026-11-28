@@ -25,8 +25,7 @@
 //!
 //! The provider part `anthropic` reads the panel (issue 29): in a Claude
 //! Code profile folder the account was found in, with Claude Code pointed
-//! at that folder as the agent part `claude-code` starts it there, under
-//! the provider part's own permissions.
+//! at that folder as the agent part `claude-code` starts it there.
 
 use otty_plugin_sdk::agents::{LimitWindow, ReadError};
 use otty_plugin_sdk::terminal::{self, HiddenTerminal};
@@ -344,7 +343,7 @@ mod tests {
 
     use super::*;
     use crate::claude_code::claude_in_folder;
-    use crate::testing::{as_provider_in, host, login_folder, path};
+    use crate::testing::{as_provider, host, path};
 
     const FOLDER: &str = "/home/dev/.cache/otty/agent-probe";
     const PROJECT: &str =
@@ -771,18 +770,17 @@ mod tests {
         );
     }
 
-    /// Through the test host: the provider part starts `claude` with the
-    /// arguments and the variables its manifest declares, pointed at the
+    /// Through the test host: the provider part starts `claude` with its
+    /// arguments and variables, pointed at the
     /// profile folder the account was found in, and the session files of
     /// the run are removed.
     #[test]
-    fn claude_starts_as_declared_and_its_session_files_are_removed() {
+    fn claude_starts_in_the_folder_and_its_session_files_are_removed() {
         let host = host().with_terminal_folder(FOLDER);
         host.answer_terminal("claude", &ARGS, &[PROMPT, PANEL]);
         let folder = path(&host, ".claudeprobe");
-        let folders = [login_folder(&host, ".claudeprobe")];
 
-        let windows = as_provider_in(&host, &folders, || {
+        let windows = as_provider(&host, || {
             read_windows(&folder, &claude_in_folder(&folder))
         });
 

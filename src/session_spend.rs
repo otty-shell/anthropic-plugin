@@ -88,7 +88,7 @@ mod tests {
     use super::*;
     use crate::Anthropic;
     use crate::testing::{
-        PROVIDER, as_provider_in, host, login_folder, own_login_folder,
+        PROVIDER, as_provider, host, login_folder, own_login_folder,
     };
 
     /// 2026-11-20 at 12:00 UTC.
@@ -125,9 +125,7 @@ mod tests {
         let folders: Vec<_> =
             names.iter().map(|name| login_folder(host, name)).collect();
 
-        as_provider_in(host, &folders, || {
-            Anthropic::accounts(PROVIDER, &folders).accounts
-        })
+        as_provider(host, || Anthropic::accounts(PROVIDER, &folders).accounts)
     }
 
     /// The one account of `kind` the part finds in the folders `names`.
@@ -144,7 +142,7 @@ mod tests {
 
     /// What `account` spent this month, read in a call given its folders.
     fn spend_of(host: &TestHost, account: &Account) -> Option<Money> {
-        as_provider_in(host, &account.found_in, || session_spend(account))
+        as_provider(host, || session_spend(account))
     }
 
     /// The key of the settings of `.claude-spend-key` pays for its
@@ -181,10 +179,9 @@ mod tests {
         let host = priced_host_at(NOV_20_NOON);
         let key = account_of(&host, &[".claude-spend-key"], AccountKind::Key);
 
-        let numbers = as_provider_in(&host, &key.found_in, || {
-            Anthropic::numbers(PROVIDER, &key, &[])
-        })
-        .expect("the numbers");
+        let numbers =
+            as_provider(&host, || Anthropic::numbers(PROVIDER, &key, &[]))
+                .expect("the numbers");
 
         let spent = numbers.spent_this_month.expect("the spend of the key");
         assert_eq!(spent.by_kind.map(|cost| cost.total), Some(20_400));

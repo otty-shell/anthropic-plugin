@@ -2,7 +2,8 @@
 //! `anthropic` finds its accounts in them (spec
 //! 2026-11-23-accounts-apart-from-profiles, Decisions 5 and 8). OTTY gives
 //! the part the folders of the `claude-code` profiles, and the part reads
-//! the login files there itself, with every key replaced by a handle.
+//! the login files there itself, as Claude Code does, and never logs or
+//! shows a key.
 //!
 //! A folder can hold three logins:
 //!
@@ -32,7 +33,7 @@
 //! again", Claude Code's login in that folder.
 
 use otty_plugin_sdk::agents::{Account, AccountKind, LoginFolder, ProviderRef};
-use otty_plugin_sdk::{Key, Need, clock};
+use otty_plugin_sdk::{Need, clock, keys};
 
 use crate::claude_code::{claude_in_folder, claude_login_in};
 use crate::config_files::{
@@ -74,13 +75,13 @@ pub(crate) enum Access {
     /// that token is past its time, so Claude Code renews it on its next
     /// run.
     Claude {
-        /// The handle of the login token.
-        token: Option<Key>,
+        /// The login token.
+        token: Option<String>,
         /// Whether the token is past its `expiresAt`.
         is_past: bool,
     },
     /// An API key or an admin key.
-    Key(Key),
+    Key(String),
 }
 
 /// The logins of the profile folder `folder`: the Claude login first,
@@ -194,8 +195,9 @@ fn claude_login(
         .zip(login)
         .is_some_and(|(credentials, login)| has_lapsed(credentials, login));
     let token_marker = login.and_then(OauthLogin::token);
-    let token =
-        credentials.and_then(|credentials| credentials.into_key(token_marker));
+    let token = credentials
+        .as_ref()
+        .and_then(|credentials| credentials.text_of(token_marker));
 
     let organization = account
         .organization_id()
@@ -307,17 +309,15 @@ fn without_parentheses(name: &str) -> String {
 }
 
 /// The Console key of the global config file `config`, when it holds one.
-fn console_key(config: KeyFile<GlobalConfig>) -> Option<Key> {
-    let marker = config.fields().primary_api_key();
-
-    config.into_key(marker)
+fn console_key(config: KeyFile<GlobalConfig>) -> Option<String> {
+    config.text_of(config.fields().primary_api_key())
 }
 
 /// The key the settings give Claude Code in their variables:
 /// `ANTHROPIC_AUTH_TOKEN`, which Claude Code sends first, else
 /// `ANTHROPIC_API_KEY`. None when the settings send Claude Code to a
 /// server other than Anthropic's.
-fn settings_key(settings: KeyFile<Settings>) -> Option<Key> {
+fn settings_key(settings: KeyFile<Settings>) -> Option<String> {
     let fields = settings.fields();
     let provider = provider_of(Some(fields))?;
     if !is_anthropic(&provider) {
@@ -328,7 +328,7 @@ fn settings_key(settings: KeyFile<Settings>) -> Option<Key> {
         true => fields.auth_token(),
         false => fields.api_key(),
     };
-    settings.into_key(marker)
+    settings.text_of(marker)
 }
 
 /// Whether `provider` is Anthropic: no other server set, or Anthropic's
@@ -342,9 +342,9 @@ fn is_anthropic(provider: &ProviderRef) -> bool {
 
 /// The account of the key `key` found in `place`: known by the key's
 /// fingerprint and named by its end, an organization for an admin key.
-fn key_login(place: &LoginFolder, key: Key) -> Option<FolderLogin> {
-    let fingerprint = key.fingerprint().ok()?;
-    let is_admin = key.has_prefix(ADMIN_PREFIX).unwrap_or(false);
+fn key_login(place: &LoginFolder, key: String) -> Option<FolderLogin> {
+    let fingerprint = keys::fingerprint(&key);
+    let is_admin = key.starts_with(ADMIN_PREFIX);
 
     let kind = match is_admin {
         true => AccountKind::Organization,
@@ -364,7 +364,7 @@ fn key_login(place: &LoginFolder, key: Key) -> Option<FolderLogin> {
 }
 
 /// A key shown by the end of its fingerprint, such as `key ••••a1f3`: the
-/// key itself is never read.
+/// key itself is never shown.
 fn short_key(fingerprint: &str) -> String {
     let start = fingerprint.len().saturating_sub(4);
 
@@ -378,7 +378,7 @@ mod tests {
 
     use super::*;
     use crate::profiles::CONFIG_VARIABLE;
-    use crate::testing::{as_provider_in, host, login_folder, path};
+    use crate::testing::{as_provider, host, login_folder, path};
 
     /// A time after the made-up tokens of the fixtures expired, which
     /// expire on 2026-11-16, and after the one of `.claude-expired`.
@@ -389,7 +389,7 @@ mod tests {
     fn accounts_of(host: &TestHost, name: &str) -> Vec<Account> {
         let folder = login_folder(host, name);
 
-        as_provider_in(host, std::slice::from_ref(&folder), || {
+        as_provider(host, || {
             logins(&folder)
                 .into_iter()
                 .map(|login| login.into_parts().0)
@@ -424,9 +424,8 @@ mod tests {
     }
 
     /// The default folder `~/.claude` keeps its global config file next
-    /// to it, `~/.claude.json`, outside the folder. A provider part may
-    /// not declare a key file outside its login folders yet, so the
-    /// manifest can not give the part that file.
+    /// to it, `~/.claude.json`, outside the folder, and the part reads it
+    /// there.
     #[test]
     fn the_default_folder_finds_the_account_next_to_it() {
         let found = accounts_in(".claude");
@@ -624,7 +623,7 @@ mod tests {
         let folder = path(&host, ".claude-expired");
         let own = LoginFolder::OwnLogin(("a1".to_string(), folder.clone()));
 
-        let found = as_provider_in(&host, std::slice::from_ref(&own), || {
+        let found = as_provider(&host, || {
             logins(&own)
                 .into_iter()
                 .map(|login| login.into_parts().0)
@@ -671,7 +670,7 @@ mod tests {
             path(&host, ".claude-work"),
         ));
 
-        let found = as_provider_in(&host, std::slice::from_ref(&own), || {
+        let found = as_provider(&host, || {
             logins(&own)
                 .into_iter()
                 .map(|login| login.into_parts().0)
@@ -689,7 +688,7 @@ mod tests {
         let folder =
             LoginFolder::Profile(("other".to_string(), path(&host, ".claude")));
 
-        let found = as_provider_in(&host, &[], || logins(&folder));
+        let found = as_provider(&host, || logins(&folder));
 
         assert!(found.is_empty());
     }

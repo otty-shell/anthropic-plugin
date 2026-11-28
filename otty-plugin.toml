@@ -1,9 +1,11 @@
 # The manifest of the official Anthropic plugin: the agent Claude Code and
-# the provider Anthropic.
+# the provider Anthropic. A plugin declares no permissions: it has full
+# access to the computer, and the user installs it because they trust its
+# authors.
 [plugin]
 id = "anthropic"
 name = "Anthropic"
-version = "0.0.3"
+version = "0.0.4"
 description = "Claude Code and Anthropic accounts in OTTY."
 repository = "https://github.com/otty-shell/anthropic-plugin"
 license = "Apache-2.0"
@@ -21,6 +23,9 @@ program = "claude"
 # this path.
 program_places = ["~/.local/bin/claude"]
 tested_version = "2.1.328"
+# `CLAUDE_CONFIG_DIR` moves the default config folder; OTTY sets it to
+# the folder of a profile that is not the default one.
+folder_env = "CLAUDE_CONFIG_DIR"
 
 # Offered when OTTY finds the program nowhere: the native installer of
 # Claude Code, as its setup page gives it (it puts the program in
@@ -28,48 +33,6 @@ tested_version = "2.1.328"
 [agents.agent.install]
 command = ["sh", "-c", "curl -fsSL https://claude.ai/install.sh | bash"]
 page = "https://code.claude.com/docs/en/setup"
-
-# The commands the part returns, which OTTY starts in a terminal tab the
-# user sees, and refuses any other: `claude` for a new session, `claude
-# --resume <session>` to continue one, and in the need of a profile
-# nobody is logged in with `claude auth login --claudeai`, or `claude`,
-# which renews an expired login. In a profile outside the default folder
-# each sets `CLAUDE_CONFIG_DIR` to its folder. `*` is any one word.
-[[agents.agent.starts]]
-args = []
-env = ["CLAUDE_CONFIG_DIR"]
-
-[[agents.agent.starts]]
-args = ["--resume", "*"]
-env = ["CLAUDE_CONFIG_DIR"]
-
-[[agents.agent.starts]]
-args = ["auth", "login", "--claudeai"]
-env = ["CLAUDE_CONFIG_DIR"]
-
-# Apply only while a function of this part runs. `CLAUDE_CONFIG_DIR` moves
-# the default config folder, so it comes first in `env`.
-[agents.agent.permissions]
-read = ["~/.claude*/**", "{CLAUDE_CONFIG_DIR}/**"]
-env = ["CLAUDE_CONFIG_DIR"]
-
-# Where the keys are: readable only with the keys replaced by handles.
-# The part reads them only to tell whether a profile is logged in; the
-# provider part finds the accounts. The Claude login.
-[[agents.agent.permissions.keys]]
-files = ["~/.claude*/.credentials.json", "{CLAUDE_CONFIG_DIR}/.credentials.json"]
-fields = ["/claudeAiOauth/accessToken", "/claudeAiOauth/refreshToken"]
-
-# The global config file: next to `~/.claude`, or inside the config folder
-# of another profile.
-[[agents.agent.permissions.keys]]
-files = ["~/.claude.json", "~/.claude*/.claude.json", "{CLAUDE_CONFIG_DIR}/.claude.json"]
-fields = ["/primaryApiKey"]
-
-# The variables the settings give Claude Code.
-[[agents.agent.permissions.keys]]
-files = ["~/.claude*/settings.json", "{CLAUDE_CONFIG_DIR}/settings.json"]
-fields = ["/env/ANTHROPIC_AUTH_TOKEN", "/env/ANTHROPIC_API_KEY"]
 
 # The accounts of Anthropic, found in the Claude Code profiles OTTY gives
 # the part (see `logins` below): a Claude login, a Console key and an
@@ -80,6 +43,14 @@ fields = ["/env/ANTHROPIC_AUTH_TOKEN", "/env/ANTHROPIC_API_KEY"]
 # the bill of an organization read with its own admin key or the one the
 # user gives for it. A key or an organization without a bill gets what
 # the Claude Code sessions of its folders spent this month, at API prices.
+#
+# The `/usage` probe runs `claude` that can run nothing (no tools, no MCP
+# servers of the user, no hooks, no remote control) in OTTY's working
+# folder of hidden terminals, `~/.cache/otty/agent-probe`, pointed at a
+# folder the account was found in. Claude Code writes a session file for
+# the run in the project folder named after it,
+# `projects/-home-<user>--cache-otty-agent-probe`; the probe deletes
+# those files, and the folder once it is empty, and nothing else.
 [[agents.provider]]
 id = "anthropic"
 name = "Anthropic"
@@ -89,70 +60,11 @@ hosts = ["anthropic.com", "claude.ai"]
 usage_page = "https://console.anthropic.com/settings/usage"
 plan_usage_page = "https://claude.ai/settings/usage"
 
-# Apply only while a function of this part runs: the files of the
-# `claude-code` part are refused then, but for what `logins` below gives
-# in the folders of a call.
-#
-# The `/usage` probe runs `claude` in OTTY's working folder of hidden
-# terminals, `~/.cache/otty/agent-probe`, pointed at a folder the account
-# was found in as the `claude-code` part starts it there, and Claude Code
-# writes a session file for the run in the project folder named after
-# it, `projects/-home-<user>--cache-otty-agent-probe`. The probe lists
-# those files and deletes them, and the folder once it is empty, inside
-# the folders of the call only (`read` and `write` of `logins`).
-# `DISABLE_AUTOUPDATER` is passed to that run only. `CLAUDE_CONFIG_DIR`
-# also tells the part which folder is the default one, where Claude Code
-# runs with no variable set.
-[agents.provider.permissions]
-# The only prefix the part compares a key with, without reading it: an
-# Admin API key starts with `sk-ant-admin`. OTTY refuses any other.
-key_prefixes = ["sk-ant-admin"]
-http = ["api.anthropic.com"]
-env = ["CLAUDE_CONFIG_DIR", "DISABLE_AUTOUPDATER"]
-
-# The global config file of the default profile sits next to `~/.claude`,
-# outside its folder, so it is a plain key file of the part: it names the
-# account of the Claude login, and its Console key comes as a handle.
-[[agents.provider.permissions.keys]]
-files = ["~/.claude.json"]
-fields = ["/primaryApiKey"]
-
-# The `/usage` probe: `claude` that can run nothing, with no tools, no MCP
-# servers of the user, no hooks and no remote control. Each argument is a
-# glob, so the braces of the settings are escaped.
-[[agents.provider.permissions.terminal]]
-program = "claude"
-args = [
-  "--allowed-tools",
-  "",
-  "--strict-mcp-config",
-  "--settings",
-  '\{"remoteControlAtStartup":false,"disableAllHooks":true\}',
-]
-
-# The commands the part returns, which OTTY starts in a terminal tab the
-# user sees, and refuses any other: Add account → "Log in with Claude
-# Code" and the need of a refused own login run `claude auth login
-# --claudeai`, the need of an expired login runs `claude`, which renews
-# it, each with `CLAUDE_CONFIG_DIR` set to the folder of the login. The
-# part has no program of its own, so each rule names `claude`.
-[[agents.provider.starts]]
-program = "claude"
-args = ["auth", "login", "--claudeai"]
-env = ["CLAUDE_CONFIG_DIR"]
-
-[[agents.provider.starts]]
-program = "claude"
-args = []
-env = ["CLAUDE_CONFIG_DIR"]
-
 # The Claude Code profiles whose logins the part reads to find its
 # accounts. OTTY gives the part the folders of those profiles, wherever
 # they are, when it asks for the accounts, and the folders of an account
-# when it reads it; for that call only the part reads there what this
-# entry lists: `read` as plain files, `keys` with the keys replaced by
-# handles. The `/usage` probe may get `CLAUDE_CONFIG_DIR` set only to one
-# of those folders.
+# when it reads it. The `/usage` probe gets `CLAUDE_CONFIG_DIR` set to
+# one of those folders.
 #
 # `log_in` offers Add account → "Log in with Claude Code": OTTY makes a
 # folder of its own and runs `claude auth login --claudeai` there with
@@ -161,39 +73,7 @@ env = ["CLAUDE_CONFIG_DIR"]
 # There the `/usage` probe also runs when the login token is past its
 # time or Anthropic refused it, so Claude Code renews OTTY's own login
 # itself; the part never renews a token.
-#
-# `read` is the session files of Claude Code: the part counts what the
-# sessions of a profile folder spent this month through the key or the
-# Console organization that pays for that folder, at API prices ("Your
-# spend this month"), and the probe lists its own files there. The files
-# of OTTY's own login folder are the probe's and are never counted.
-#
-# `write` is the session files of the probe and their folder, the only
-# files the part may delete, inside each folder of the call.
 [[agents.provider.logins]]
 agent = "claude-code"
 folder_env = "CLAUDE_CONFIG_DIR"
 log_in = true
-read = ["projects/*/**/*.jsonl"]
-write = [
-  "projects/*--cache-otty-agent-probe",
-  "projects/*--cache-otty-agent-probe/*.jsonl",
-]
-
-# The Claude login: its token, and the refresh token Claude Code renews
-# it with.
-[[agents.provider.logins.keys]]
-files = [".credentials.json"]
-fields = ["/claudeAiOauth/accessToken", "/claudeAiOauth/refreshToken"]
-
-# The global config file of a profile outside the default folder: the
-# account of its Claude login and its Console key.
-[[agents.provider.logins.keys]]
-files = [".claude.json"]
-fields = ["/primaryApiKey"]
-
-# The variables the settings give Claude Code: a key, and the server it
-# is sent to.
-[[agents.provider.logins.keys]]
-files = ["settings.json"]
-fields = ["/env/ANTHROPIC_AUTH_TOKEN", "/env/ANTHROPIC_API_KEY"]
