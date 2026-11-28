@@ -57,7 +57,7 @@ pub(crate) fn as_part<R>(host: &TestHost, run: impl FnOnce() -> R) -> R {
 }
 
 /// Runs `run` as the part `anthropic` of `host`, as OTTY calls `accounts`,
-/// `numbers` and `read_bill`.
+/// `read_usage` and `read_bill`.
 pub(crate) fn as_provider<R>(host: &TestHost, run: impl FnOnce() -> R) -> R {
     host.as_provider(PROVIDER, run)
 }

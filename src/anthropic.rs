@@ -18,7 +18,7 @@
 //! renews a token. A need there is "Log in again" (Decision 9).
 
 use otty_plugin_sdk::agents::{
-    Account, AccountKind, AccountNumbers, Bill, DayRange, Found, LoginFolder,
+    Account, AccountKind, AccountUsage, Bill, DayRange, Found, LoginFolder,
     Provider, ReadError,
 };
 use otty_plugin_sdk::{Command, GivenKey, given_key};
@@ -58,23 +58,23 @@ impl Provider for Anthropic {
     /// folders spent this month at API prices (issue 22), and sends
     /// nothing for a key. A failed read of the server for an account paid
     /// per token gives that spend all the same; a need comes first.
-    fn numbers(
+    fn read_usage(
         _provider: &str,
         account: &Account,
         _given: &[GivenKey],
-    ) -> Result<AccountNumbers, ReadError> {
+    ) -> Result<AccountUsage, ReadError> {
         let spent = session_spend(account);
 
-        match login_numbers(account) {
-            Ok(numbers) => Ok(AccountNumbers {
+        match login_usage(account) {
+            Ok(usage) => Ok(AccountUsage {
                 spent_this_month: spent,
-                ..numbers
+                ..usage
             }),
             Err(ReadError::NeedsUser(need)) => Err(ReadError::NeedsUser(need)),
             Err(error) => match spent {
-                Some(spent) => Ok(AccountNumbers {
+                Some(spent) => Ok(AccountUsage {
                     spent_this_month: Some(spent),
-                    ..no_numbers()
+                    ..no_usage()
                 }),
                 None => Err(error),
             },
@@ -122,23 +122,23 @@ impl Provider for Anthropic {
 /// and the extra usage of a Claude login, read from Anthropic's server
 /// with its token, else from the `/usage` panel there, else nothing. A key
 /// tells nothing and sends nothing.
-fn login_numbers(account: &Account) -> Result<AccountNumbers, ReadError> {
+fn login_usage(account: &Account) -> Result<AccountUsage, ReadError> {
     let Some((folder, access)) = account_access(account) else {
-        return Ok(no_numbers());
+        return Ok(no_usage());
     };
     let Some(path) = claude_folder(&folder) else {
-        return Ok(no_numbers());
+        return Ok(no_usage());
     };
 
     match (access, &folder) {
         (Access::Claude { token, is_past }, LoginFolder::OwnLogin(_)) => {
             let token = token.filter(|_| !is_past);
-            own_login_numbers(account.kind, path, token.as_deref())
+            own_login_usage(account.kind, path, token.as_deref())
         },
         (Access::Claude { token, .. }, _) => {
-            claude_numbers(account.kind, path, token.as_deref())
+            claude_login_usage(account.kind, path, token.as_deref())
         },
-        (Access::Key(_), _) => Ok(no_numbers()),
+        (Access::Key(_), _) => Ok(no_usage()),
     }
 }
 
@@ -166,7 +166,7 @@ fn add_account(accounts: &mut Vec<Account>, account: Account) {
 /// The folder to read `account` in and how: the first of its folders
 /// whose login holds a key or a token, else the first that still holds
 /// its login, OTTY's own logins before the profile folders, so reading
-/// the numbers keeps OTTY's own login fresh (spec
+/// the usage keeps OTTY's own login fresh (spec
 /// 2026-11-23-accounts-apart-from-profiles, Decision 7). `None` when none
 /// of its folders holds it now.
 fn account_access(account: &Account) -> Option<(LoginFolder, Access)> {
@@ -196,18 +196,18 @@ fn account_access(account: &Account) -> Option<(LoginFolder, Access)> {
     without_token
 }
 
-/// The numbers of OTTY's own Claude login in its folder `folder`, as
-/// [`claude_numbers`] reads them with `token`, the login token while it
+/// The usage of OTTY's own Claude login in its folder `folder`, as
+/// [`claude_login_usage`] reads it with `token`, the login token while it
 /// is not past its time. With no such token nothing is sent: the
 /// `/usage` probe runs Claude Code there, which renews its own login, as
 /// it does after the server refused the token. A need is "Log in again",
 /// Claude Code's login in that folder (Decision 9).
-fn own_login_numbers(
+fn own_login_usage(
     kind: AccountKind,
     folder: &str,
     token: Option<&str>,
-) -> Result<AccountNumbers, ReadError> {
-    claude_numbers(kind, folder, token).map_err(|error| match error {
+) -> Result<AccountUsage, ReadError> {
+    claude_login_usage(kind, folder, token).map_err(|error| match error {
         ReadError::NeedsUser(_) => {
             ReadError::NeedsUser(needs::log_in_again(claude_login_in(folder)))
         },
@@ -215,26 +215,26 @@ fn own_login_numbers(
     })
 }
 
-/// The numbers of a Claude login of the kind `kind` in the profile folder
+/// The usage of a Claude login of the kind `kind` in the profile folder
 /// `folder`: from Anthropic's server with its `token`, else, for a
 /// subscription, from the `/usage` panel of `claude` there. A need of the
 /// panel, such as a login it asks for, comes first; else the server's
 /// error, which for a refused token is the need that runs `claude` in
 /// the folder.
-fn claude_numbers(
+fn claude_login_usage(
     kind: AccountKind,
     folder: &str,
     token: Option<&str>,
-) -> Result<AccountNumbers, ReadError> {
+) -> Result<AccountUsage, ReadError> {
     let claude = claude_in_folder(folder);
 
     let server_error =
         match token.map(|token| oauth_usage::claude_usage(token, &claude)) {
             Some(Ok(usage)) => {
-                return Ok(AccountNumbers {
+                return Ok(AccountUsage {
                     windows: usage.windows,
                     extra_usage: usage.extra_usage,
-                    ..no_numbers()
+                    ..no_usage()
                 });
             },
             Some(Err(error)) => Some(error),
@@ -245,14 +245,14 @@ fn claude_numbers(
     if kind != AccountKind::Subscription {
         return match server_error {
             Some(error) => Err(error),
-            None => Ok(no_numbers()),
+            None => Ok(no_usage()),
         };
     }
 
     match usage_probe::read_windows(folder, &claude) {
-        Ok(windows) => Ok(AccountNumbers {
+        Ok(windows) => Ok(AccountUsage {
             windows,
-            ..no_numbers()
+            ..no_usage()
         }),
         Err(ReadError::NeedsUser(need)) => Err(ReadError::NeedsUser(need)),
         Err(probe_error) => Err(server_error.unwrap_or(probe_error)),
@@ -264,10 +264,10 @@ fn is_bill_key(key: &str) -> bool {
     key.starts_with(ADMIN_PREFIX)
 }
 
-/// Numbers with nothing in them: what the part answers when it has no way
+/// Usage with nothing in it: what the part answers when it has no way
 /// to read the account.
-fn no_numbers() -> AccountNumbers {
-    AccountNumbers {
+fn no_usage() -> AccountUsage {
+    AccountUsage {
         windows: Vec::new(),
         credits: None,
         extra_usage: None,
@@ -342,12 +342,12 @@ mod tests {
             .expect("an account")
     }
 
-    /// The numbers of `account`, read in a call given its folders.
-    fn numbers_of(
+    /// The usage of `account`, read in a call given its folders.
+    fn usage_of(
         host: &TestHost,
         account: &Account,
-    ) -> Result<AccountNumbers, ReadError> {
-        as_provider(host, || Anthropic::numbers(PROVIDER, account, &[]))
+    ) -> Result<AccountUsage, ReadError> {
+        as_provider(host, || Anthropic::read_usage(PROVIDER, account, &[]))
     }
 
     /// The bill of `account` with the keys of `given`, read in a call
@@ -481,10 +481,10 @@ mod tests {
         );
         let account = account_in(&host, &[".claude-renewed"]);
 
-        let numbers = numbers_of(&host, &account).expect("the numbers");
+        let usage = usage_of(&host, &account).expect("the usage");
 
-        assert_eq!(numbers.windows.len(), 1);
-        assert_eq!(numbers.extra_usage.and_then(|extra| extra.used), Some(8.3));
+        assert_eq!(usage.windows.len(), 1);
+        assert_eq!(usage.extra_usage.and_then(|extra| extra.used), Some(8.3));
         assert_eq!(
             host.requests()[0].header("authorization"),
             Some("Bearer made-up-access-token-0003")
@@ -502,10 +502,10 @@ mod tests {
         usage_screens(&host);
         let account = account_in(&host, &[".claude-account"]);
 
-        let numbers = numbers_of(&host, &account).expect("the numbers");
+        let usage = usage_of(&host, &account).expect("the usage");
 
-        assert_eq!(numbers.windows.len(), 1);
-        assert_eq!(numbers.windows[0].percent_used, 29.0);
+        assert_eq!(usage.windows.len(), 1);
+        assert_eq!(usage.windows[0].percent_used, 29.0);
         assert!(host.requests().is_empty(), "nothing is sent");
         assert_eq!(host.started().len(), 1);
         assert_eq!(
@@ -528,9 +528,9 @@ mod tests {
         usage_screens(&host);
         let account = account_in(&host, &[".claude-work"]);
 
-        let numbers = numbers_of(&host, &account);
+        let usage = usage_of(&host, &account);
 
-        assert_eq!(numbers.map(|numbers| numbers.windows.len()), Ok(1));
+        assert_eq!(usage.map(|usage| usage.windows.len()), Ok(1));
         assert_eq!(host.requests().len(), 1);
         assert_eq!(config_folder_of(&host), None);
     }
@@ -544,10 +544,10 @@ mod tests {
         host.answer("GET", USAGE_URL, 401, b"{}");
         let account = account_in(&host, &[".claude-work"]);
 
-        let numbers = numbers_of(&host, &account);
+        let usage = usage_of(&host, &account);
 
-        let Err(ReadError::NeedsUser(need)) = numbers else {
-            panic!("a need: {numbers:?}");
+        let Err(ReadError::NeedsUser(need)) = usage else {
+            panic!("a need: {usage:?}");
         };
         assert_eq!(need.id, "login-expired");
         let NeedAction::Run(command) = need.action else {
@@ -580,10 +580,10 @@ mod tests {
                 .accounts
                 .remove(0);
 
-        let numbers = numbers_of(&host, &account).expect("the numbers");
+        let usage = usage_of(&host, &account).expect("the usage");
 
         assert_eq!(account.found_in, folders);
-        assert_eq!(numbers.windows[0].percent_used, 29.0);
+        assert_eq!(usage.windows[0].percent_used, 29.0);
         assert!(host.requests().is_empty(), "nothing is sent");
         assert_eq!(config_folder_of(&host), Some(path(&host, OWN_FOLDER)));
         assert_eq!(
@@ -610,10 +610,10 @@ mod tests {
         .accounts
         .remove(0);
 
-        let numbers = numbers_of(&host, &account);
+        let usage = usage_of(&host, &account);
 
-        let Err(ReadError::NeedsUser(need)) = numbers else {
-            panic!("a need: {numbers:?}");
+        let Err(ReadError::NeedsUser(need)) = usage else {
+            panic!("a need: {usage:?}");
         };
         assert_eq!(need.id, "log-in-again");
         let NeedAction::Run(command) = need.action else {
@@ -629,14 +629,14 @@ mod tests {
     fn an_account_found_in_no_folder_reads_nothing() {
         let host = host();
 
-        let numbers = numbers_of(&host, &account_with_no_folder());
+        let usage = usage_of(&host, &account_with_no_folder());
 
-        assert_eq!(numbers, Ok(no_numbers()));
+        assert_eq!(usage, Ok(no_usage()));
         assert!(host.requests().is_empty());
         assert!(host.started().is_empty());
     }
 
-    /// Issue 22: an API key has no numbers of Anthropic's but its spend
+    /// Issue 22: an API key has no usage of Anthropic's but its spend
     /// this month by its sessions, nothing in a folder with none, and
     /// nothing is sent.
     #[test]
@@ -644,15 +644,15 @@ mod tests {
         let host = host();
         let account = account_in(&host, &[".claude-api"]);
 
-        let numbers = numbers_of(&host, &account).expect("the numbers");
+        let usage = usage_of(&host, &account).expect("the usage");
 
-        let spent = numbers.spent_this_month.clone().expect("the spend");
+        let spent = usage.spent_this_month.clone().expect("the spend");
         assert_eq!(spent.by_kind.map(|cost| cost.total), Some(0));
         assert_eq!(
-            numbers,
-            AccountNumbers {
+            usage,
+            AccountUsage {
                 spent_this_month: Some(spent),
-                ..no_numbers()
+                ..no_usage()
             }
         );
         assert!(host.requests().is_empty());

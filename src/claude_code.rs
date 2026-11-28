@@ -3,8 +3,8 @@
 
 use otty_plugin_sdk::Command;
 use otty_plugin_sdk::agents::{
-    Agent, Answers, Place, PlaceItem, PlaceKind, Profile, ProfilePlace,
-    ProfileStatus, ReadError, Session,
+    Agent, Place, PlaceItem, PlaceKind, Profile, ProfilePlace, ProfileStatus,
+    ReadError, Session, Spend,
 };
 
 use crate::glob::escaped;
@@ -58,13 +58,13 @@ impl Agent for Anthropic {
 
     /// The answers of one session file, under the server the settings
     /// send Claude Code to: Claude Code does not write it.
-    fn read_answers(
+    fn read_spend(
         profile: &Profile,
         item: &PlaceItem,
-    ) -> Result<Answers, ReadError> {
+    ) -> Result<Spend, ReadError> {
         let provider = profile_provider(&profile.folder);
 
-        spend_file::read_answers(
+        spend_file::read_spend(
             &profile.folder,
             &item.file.path,
             provider.as_ref(),
@@ -404,17 +404,16 @@ mod tests {
             .find(|item| item.file.path.ends_with("5e6b7c8d9eaf.jsonl"))
             .expect("the session file");
 
-        let answers =
-            as_part(&host, || Anthropic::read_answers(&profile, item))
-                .expect("the answers");
+        let spend = as_part(&host, || Anthropic::read_spend(&profile, item))
+            .expect("the spend");
 
-        assert_eq!(answers.answers.len(), 1);
+        assert_eq!(spend.answers.len(), 1);
         assert_eq!(
-            answers.answers[0].provider,
+            spend.answers[0].provider,
             Some(otty_plugin_sdk::agents::ProviderRef::Host(
                 "api.deepseek.com".to_string()
             ))
         );
-        assert_eq!(answers.answers[0].model.as_deref(), Some("deepseek-chat"));
+        assert_eq!(spend.answers[0].model.as_deref(), Some("deepseek-chat"));
     }
 }

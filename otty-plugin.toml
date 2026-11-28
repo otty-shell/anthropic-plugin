@@ -5,7 +5,7 @@
 [plugin]
 id = "anthropic"
 name = "Anthropic"
-version = "0.0.4"
+version = "0.0.5"
 description = "Claude Code and Anthropic accounts in OTTY."
 repository = "https://github.com/otty-shell/anthropic-plugin"
 license = "Apache-2.0"
@@ -37,7 +37,7 @@ page = "https://code.claude.com/docs/en/setup"
 # The accounts of Anthropic, found in the Claude Code profiles OTTY gives
 # the part (see `logins` below): a Claude login, a Console key and an
 # Anthropic key of the settings. A key behind another server, such as
-# DeepSeek's, is no Anthropic account. Their numbers: the limits of a
+# DeepSeek's, is no Anthropic account. Their usage: the limits of a
 # Claude login, read from Anthropic's usage request, else from the
 # `/usage` panel of Claude Code in a profile the login was found in, and
 # the bill of an organization read with its own admin key or the one the

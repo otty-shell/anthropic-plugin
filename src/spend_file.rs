@@ -17,7 +17,7 @@
 //! for fewer tokens.
 
 use otty_plugin_sdk::agents::{
-    Answer, Answers, ProviderRef, ReadError, RecordCounts, TokenCount,
+    Answer, ProviderRef, ReadError, RecordCounts, Spend, TokenCount,
     answer_cost,
 };
 use otty_plugin_sdk::files::{self, BATCH_BYTES};
@@ -165,12 +165,12 @@ impl SpendFile {
     /// `provider`. Claude Code writes no cost, so each answer is priced at
     /// the API price OTTY gives for its model and that provider (spec
     /// 2026-11-23-accounts-apart-from-profiles, Decision 3).
-    pub(crate) fn into_answers(
+    pub(crate) fn into_spend(
         self,
         fallback_project: &str,
         provider: Option<&ProviderRef>,
         session: Option<&str>,
-    ) -> Answers {
+    ) -> Spend {
         let project =
             self.project.unwrap_or_else(|| fallback_project.to_string());
 
@@ -195,7 +195,7 @@ impl SpendFile {
             })
             .collect();
 
-        Answers {
+        Spend {
             answers,
             records: self.records,
         }
@@ -206,11 +206,11 @@ impl SpendFile {
 /// counted under `provider`: the host hands over only the lines that may
 /// be answers, and, until the working folder is known, the lines that may
 /// tell it.
-pub(crate) fn read_answers(
+pub(crate) fn read_spend(
     folder: &str,
     path: &str,
     provider: Option<&ProviderRef>,
-) -> Result<Answers, ReadError> {
+) -> Result<Spend, ReadError> {
     let with_folder: Vec<Vec<u8>> = ANSWER_MARKERS
         .iter()
         .chain([&FOLDER_MARKER])
@@ -245,7 +245,7 @@ pub(crate) fn read_answers(
     let fallback = fallback_project(&projects, path);
     let session = session_of_file(&projects, path);
 
-    Ok(file.into_answers(&fallback, provider, session.as_deref()))
+    Ok(file.into_spend(&fallback, provider, session.as_deref()))
 }
 
 /// Whether `line` may be an answer of the model.
@@ -394,13 +394,13 @@ mod tests {
         }
     }
 
-    fn spend_of(lines: &[&str]) -> Answers {
+    fn spend_of(lines: &[&str]) -> Spend {
         let mut file = SpendFile::default();
         for line in lines {
             file.add_line(line.as_bytes());
         }
 
-        file.into_answers("/fallback", None, None)
+        file.into_spend("/fallback", None, None)
     }
 
     /// Spec 2026-11-23-accounts-apart-from-profiles, Decision 3: Claude
@@ -427,7 +427,7 @@ mod tests {
         );
 
         let priced = as_part(&host, || {
-            file.into_answers("/fallback", Some(&anthropic), None)
+            file.into_spend("/fallback", Some(&anthropic), None)
         });
 
         // 1,000 input at $3 and 100 output at $15 a million tokens, each
@@ -615,10 +615,9 @@ mod tests {
         );
         let anthropic = ProviderRef::Id(ANTHROPIC.to_string());
 
-        let spend = as_part(&host, || {
-            read_answers(&folder, &session, Some(&anthropic))
-        })
-        .expect("the answers");
+        let spend =
+            as_part(&host, || read_spend(&folder, &session, Some(&anthropic)))
+                .expect("the spend");
 
         assert_eq!(spend.answers.len(), 3);
         assert_eq!((spend.records.seen, spend.records.understood), (3, 3));
@@ -642,8 +641,8 @@ mod tests {
             ".claude/projects/-home-dev-shop/1f0c2b7e-8d4a-4e6f-9b0c-1a2d3e4f5a6b/subagents/agent-a1b2c3.jsonl",
         );
 
-        let spend = as_part(&host, || read_answers(&folder, &helper, None))
-            .expect("the answers");
+        let spend = as_part(&host, || read_spend(&folder, &helper, None))
+            .expect("the spend");
 
         assert_eq!(spend.answers.len(), 1);
         assert_eq!(spend.answers[0].project.as_deref(), Some("/home/dev/shop"));
@@ -660,7 +659,7 @@ mod tests {
         let folder = path(&host, ".claude");
         let gone = path(&host, ".claude/projects/-home-dev-shop/gone.jsonl");
 
-        let read = as_part(&host, || read_answers(&folder, &gone, None));
+        let read = as_part(&host, || read_spend(&folder, &gone, None));
 
         assert!(matches!(read, Err(ReadError::Host(_))));
     }

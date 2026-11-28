@@ -10,7 +10,7 @@
 //! sessions of Claude Code count, not what other programs spent through
 //! the same key. The answers are read the way the agent part reads them
 //! (`spend_file.rs`) and priced at the price OTTY gives during
-//! `numbers`.
+//! `read_usage`.
 
 use otty_plugin_sdk::agents::{
     Account, AccountKind, LoginFolder, Money, MonthSpend,
@@ -67,12 +67,12 @@ fn add_folder(month: &mut MonthSpend, folder: &str) {
         if file.changed_ms < month.since_ms() {
             continue;
         }
-        let Ok(answers) =
-            spend_file::read_answers(folder, &file.path, provider.as_ref())
+        let Ok(spend) =
+            spend_file::read_spend(folder, &file.path, provider.as_ref())
         else {
             continue;
         };
-        for answer in &answers.answers {
+        for answer in &spend.answers {
             month.add(answer);
         }
     }
@@ -172,18 +172,18 @@ mod tests {
         assert_eq!(spent.currency, "USD");
     }
 
-    /// The numbers of the key carry its spend as the money spent this
+    /// The usage of the key carries its spend as the money spent this
     /// month, marked at API prices by its kinds.
     #[test]
-    fn the_numbers_of_a_key_carry_its_spend() {
+    fn the_usage_of_a_key_carries_its_spend() {
         let host = priced_host_at(NOV_20_NOON);
         let key = account_of(&host, &[".claude-spend-key"], AccountKind::Key);
 
-        let numbers =
-            as_provider(&host, || Anthropic::numbers(PROVIDER, &key, &[]))
-                .expect("the numbers");
+        let usage =
+            as_provider(&host, || Anthropic::read_usage(PROVIDER, &key, &[]))
+                .expect("the usage");
 
-        let spent = numbers.spent_this_month.expect("the spend of the key");
+        let spent = usage.spent_this_month.expect("the spend of the key");
         assert_eq!(spent.by_kind.map(|cost| cost.total), Some(20_400));
         assert!(host.requests().is_empty(), "nothing is sent for a key");
     }

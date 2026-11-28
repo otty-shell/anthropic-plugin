@@ -14,7 +14,7 @@
 //! paid per token is that organization (`console:<uuid>`), and an
 //! Anthropic key is known by its fingerprint (`key:<fingerprint>`). A
 //! key the settings send to another server, such as DeepSeek's, is no
-//! account. It reads the numbers of an account any way it can (issue
+//! account. It reads the usage of an account any way it can (issue
 //! 29), only in the account's folders: the limits of a Claude login from
 //! `api.anthropic.com` with its token, else from the `/usage` panel of
 //! `claude` pointed at the folder in a hidden terminal, such as a profile
