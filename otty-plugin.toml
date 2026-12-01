@@ -5,7 +5,7 @@
 [plugin]
 id = "anthropic"
 name = "Anthropic"
-version = "0.0.1"
+version = "0.1.0"
 description = "Claude Code and Anthropic accounts in OTTY."
 repository = "https://github.com/otty-shell/anthropic-plugin"
 license = "Apache-2.0"
